@@ -9,7 +9,10 @@ bytemuck = "1.25.2"
 crossbeam-channel = "0.5.16"
 egui = "0.36.1"
 egui-wgpu = "0.36.1"
-egui-winit = "0.36.1"
+# No clipboard: egui-winit's default `clipboard` feature pulls in smithay-clipboard,
+# whose worker thread races the main thread destroying Wayland proxies at exit and
+# segfaults on quit. This app has no text input, so the feature is pure liability.
+egui-winit = { version = "0.36.1", default-features = false, features = ["links", "wayland", "x11"] }
 pollster = "1.0.1"
 rawler = "0.7.2"
 rayon = "1.12.0"

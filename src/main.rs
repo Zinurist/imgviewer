@@ -68,6 +68,7 @@ struct App {
     mods: ModifiersState,
     /// When egui has asked for a future repaint (animations, hover fades).
     next_repaint: Option<Instant>,
+    exit_after: Option<Instant>,
 }
 
 impl App {
@@ -104,6 +105,10 @@ impl App {
             keymap,
             mods: ModifiersState::empty(),
             next_repaint: None,
+            exit_after: std::env::var("IMGVIEWER_EXIT_AFTER_MS")
+                .ok()
+                .and_then(|s| s.parse::<u64>().ok())
+                .and_then(|ms| Instant::now().checked_add(std::time::Duration::from_millis(ms))),
         }
     }
 
@@ -668,6 +673,15 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        // Test hook: exercise the real clean-exit path without needing a keypress.
+        if let Some(deadline) = self.exit_after {
+            if Instant::now() >= deadline {
+                el.exit();
+                return;
+            }
+            el.set_control_flow(ControlFlow::WaitUntil(deadline));
+            return;
+        }
         el.set_control_flow(match self.next_repaint {
             Some(t) => ControlFlow::WaitUntil(t),
             None => ControlFlow::Wait,
