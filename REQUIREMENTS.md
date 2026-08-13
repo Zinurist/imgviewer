@@ -11,8 +11,9 @@ screen, keep or trash.
 ## Target environment
 
 - A Linux desktop on **Wayland** (must not depend on X11-only APIs).
-- Reference data: `./bird` — Sony `DSC*.JPG` (6000×4000, ~5–8 MB) paired with
-  `DSC*.ARW` (~25 MB) of the same basename.
+- Reference data: `./test-imgs` — Sony a6000 `DSC*.JPG` (6000×4000, ~5–8 MB) paired with
+  `DSC*.ARW` (~25 MB) of the same basename. Gitignored, so it is local only; all measured
+  numbers below come from it.
 
 ## Core requirements
 
@@ -30,15 +31,16 @@ screen, keep or trash.
   framing, useless for judging focus, and already upscaled when fit to a 4K display.
   Since the entire purpose is deciding which frame of a burst is sharpest, a rendition
   you cannot judge focus on has no value here.
-  - The embedded preview may still be used as an **instant placeholder** while a
-    demosaic is in flight, but it is never the final rendition.
   - The demosaic is a **display decode only** — no RAW development controls, no
     exposure/WB adjustment, camera-neutral defaults.
+  - **The embedded preview is never decoded at all.** While a demosaic is in flight the
+    placeholder is the *other rendition of the same frame* (i.e. the JPG) when it is
+    already cached — which is both sharper than the preview and free, since the JPG
+    window is warm anyway. If neither rendition is cached the screen stays empty.
 - **The demosaiced ARW is 6000×4000 — the same size as the JPG.** (The sensor reads
   6048×4024; the camera's default crop is applied during develop, landing exactly on
   the JPG's dimensions.) So the B2 toggle is a pixel-aligned A/B compare of the same
-  frame, and zoom/pan persistence across it is exact. Only the 1616×1080 embedded
-  preview differs in size, and it is a placeholder only.
+  frame, and zoom/pan persistence across it is exact.
 
 ### R2 — Delete trashes the whole pair
 
@@ -90,9 +92,9 @@ of the burst at the same magnification and the same spot to compare sharpness.
   crop region, so the subject stays put and only sharpness/pose differ.
 - **The view state is stored resolution-independently**: a zoom factor plus a centre
   point in normalised (0..1) image coordinates. The demosaiced ARW happens to match the
-  JPG exactly at 6000×4000, but the embedded preview (1616×1080) does not, and a naive
-  pixel-equality check would reset the view whenever a placeholder appeared — which is
-  exactly when you least want it to move.
+  JPG exactly at 6000×4000, so the B2 toggle is pixel-aligned, but normalised state is
+  still the right representation — it keeps the view put across *any* size change
+  instead of resetting, and reduces the reset rule to a single aspect-ratio check.
 - With normalised state, a **different resolution no longer needs to reset** the view:
   the same relative crop is shown at the same relative magnification. Reset only when
   the **aspect ratio or orientation** changes (e.g. a portrait frame mid-burst), where
@@ -146,14 +148,13 @@ Two independent controls, at two different scopes.
 - Switching rendition must stay within R4's latency budget — as instant as
   navigation — which means the alternate rendition of at least the current entry is
   decoded and held alongside the displayed one.
-- Switching rendition must **not** disturb zoom or pan. The renditions are *not* the
-  same pixel size (6000×4000 vs 6048×4024 vs a 1616×1080 preview), so this only works
-  via R6's normalised view state — the same relative crop at the same relative
-  magnification, so only the pixels change. That is what makes B2 useful: a flicker
-  A/B compare of the camera JPG against the raw rendering of the same crop.
-- If a zoomed-in B2 switch lands on the low-res embedded preview, it displays
-  immediately (upscaled, visibly soft) and sharpens when the background demosaic
-  lands (R1). It must never block the keypress.
+- Switching rendition must **not** disturb zoom or pan. Both renditions are 6000×4000,
+  so via R6's normalised view state the crop and magnification are identical and only
+  the pixels change. That is what makes B2 useful: a flicker A/B compare of the camera
+  JPG against the raw rendering of the same crop, at the same magnification.
+- A B2 switch must never block the keypress. If the requested rendition is not yet
+  decoded, the other one keeps displaying (flagged as such, R7) until the real frame
+  lands.
 
 ### R9 — ARW decode is a background pass with visible progress
 
@@ -172,10 +173,12 @@ It must be **warmed in the background**, never decoded in response to a keypress
   the cache is LRU-evicted on the far side as the position moves. See Implementation
   for the numbers.
 - Navigation within the warm region is instant. Only a **large random jump** past the
-  warm region can wait on a demosaic; that case shows the embedded preview immediately
-  (R1) and sharpens when the full decode lands.
-- The pass must not starve the UI: demosaic workers run below the render thread, and
-  panning/zooming stays smooth at full frame rate while the pass is running.
+  warm region can wait on a demosaic; that case keeps showing the JPG of the same frame
+  when it is cached, and swaps in the raw when it lands.
+- The pass must not starve the UI. Panning and zooming stay smooth at full frame rate
+  while the pass runs, because they are a uniform update on already-resident textures
+  and never touch the decode pool. (Worker threads run at normal priority — no explicit
+  de-prioritisation; the render thread is simply almost never busy.)
 - Leaving ARW mode does not discard the warm cache — toggling back is instant.
 
 ## Interaction summary
@@ -186,9 +189,9 @@ It must be **warmed in the background**, never decoded in response to a keypress
 | Delete key | Trash current entry's JPG + ARW, advance |
 | Scroll wheel | Zoom in/out at cursor |
 | Left-click drag | Pan |
-| (reset key) | Fit to window |
-| (toggle key 1) | Switch rendition JPG ↔ ARW for **this image only** (resets on navigate) |
-| (toggle key 2) | Toggle the global **"prefer ARW"** preference (sticks; persisted) |
+| `F` / `0` | Fit to window |
+| `A` | Switch rendition JPG ↔ ARW for **this image only** (resets on navigate) |
+| `Shift+A` | Toggle the global **"prefer ARW"** preference (sticks within the session) |
 
 Always on screen: filename, `n / total`, an unmissable **ARW** badge whenever a raw
 image is what's being displayed, zoom level.
@@ -197,8 +200,8 @@ image is what's being displayed, zoom level.
 
 - No editing, rating, tagging, star ratings, or sidecar files.
 - No library/catalog, no thumbnails grid, no recursive folder scan.
-- No RAW development controls (exposure, white balance, …) — ARW is only ever a
-  display fallback.
+- No RAW development controls (exposure, white balance, …). The ARW is decoded only to
+  be *looked at*, with camera-neutral defaults — never adjusted.
 - No cloud, no network.
 
 ## Implementation
@@ -221,16 +224,21 @@ parts that are hard.
 | ARW preview + demosaic | `rawler`; `libraw-rs` via FFI if wider format coverage is ever needed |
 | Trash (R2) | `trash` — implements the XDG spec incl. per-mount `.Trash-1000` and restore info, so files are restorable from GNOME Trash |
 
-Versions resolve at build time (`egui` pins its own compatible `winit`; `winit` 0.31 is
-still beta, so the stable 0.30 line is expected).
+Resolved versions: `wgpu` 30.0, `winit` 0.30.13 (0.31 is still beta), `egui` 0.36.1,
+`zune-jpeg` 0.5, `rawler` 0.7.2, `trash` 5.2.
+
+**`egui-winit` must keep `default-features = false`.** Its default `clipboard` feature
+pulls in `smithay-clipboard`, whose worker thread races the main thread destroying
+Wayland proxies at exit and **segfaults on every quit**. This app has no text input, so
+the feature is pure liability — do not re-enable it.
 
 ### Architecture
 
 - Folder scan → group by basename → immutable index (one entry per basename, R1).
-- **Decode pool**, ~12 workers, pulling from a priority queue centred on the current
-  index and biased in the direction of travel. Measured throughput ≈ 85 frames/s
-  across the pool, comfortably ahead of a held-down arrow key (~30 repeats/s), which
-  is what satisfies R4.
+- **Decode pool** — 12 workers for JPG, 4 for ARW, pulling from a priority queue
+  centred on the current index and biased in the direction of travel. Measured JPG
+  throughput 34.6 frames/s, comfortably ahead of a held-down arrow key (~30 repeats/s),
+  which is what satisfies R4. ARW manages 3.0 frames/s and does not (see below).
 - **Texture cache** keyed by `(basename, rendition)`, LRU-evicted outside the window,
   sized by an explicit **RAM budget** (below) rather than a fixed frame count.
 - Main loop: input → update target index → upload whatever finished → draw quad + egui.
@@ -305,13 +313,14 @@ Therefore:
   window coexist without a separate cap each.
 - Encoded source bytes are cheap to hold in full — 500 JPGs at ~7 MB is 3.5 GB — so the
   *encoded* folder can be fully resident even when the *decoded* set cannot.
-- Only a random jump beyond the warm region can stall, and it degrades gracefully via
-  the embedded preview (R1, R9).
+- Only a random jump beyond the warm region can stall, and it degrades gracefully by
+  keeping the other rendition of the same frame on screen while the decode runs (R1, R9).
 
-**Build-order risk to validate first:** allocating ~10 GB of GPU textures on an integrated GPU
-goes through GTT (shared system memory) rather than a small VRAM carveout. This should
-work and makes upload nearly free, but it is the assumption most likely to be wrong, so
-it should be tested against the `bird` folder before anything is built on top of it.
+**Still-unvalidated assumption:** that ~10 GB of GPU textures can actually be allocated
+on an integrated GPU via GTT (shared system memory) rather than a small VRAM carveout. Everything
+built so far works, but only ~1 GB has ever been resident in practice, so the budget has
+never been driven to its ceiling. A folder of 100+ frames is the test that would prove
+or break it.
 
 ### Keybinds
 
@@ -377,33 +386,35 @@ visible-quality or completeness shortfalls:
   the original path.
 - **ARW mode cannot outrun fast arrow-keying** at 3.0 frames/s, per the measurements
   above.
-- **Sort order is filename** (open question 5), not EXIF capture time.
+- **Sort order is filename** (open question 2), not EXIF capture time.
+- **`prefer ARW` does not survive a restart**, though R8 B1 says it should
+  (open question 3).
+- **The 10 GB budget has never actually been filled** — see the unvalidated GTT
+  assumption above. Worth watching the first time a 100+ frame folder is culled.
 
 ## Open questions
 
+Everything else has been decided and built; these are the ones still genuinely open.
+
 1. **Undo** — is a single-step "undelete the last trashed pair" wanted, or is the
    desktop Trash enough recovery?
-2. **Delete key binding** — `Delete` only, or also something reachable from the
-   arrow-key hand (`x`, `d`, `Backspace`)?
-3. **Folder selection** — CLI argument (`imgviewer ./bird`), a file-open dialog, or
-   both?
-4. **Overlay chrome** — should the filename/position/zoom text be hideable (e.g. `h`
-   or `Tab`) for a clean full-screen look? The R7 ARW badge should stay visible
-   regardless, since hiding it defeats its purpose.
-5. **Sort order** — filename, or capture time from EXIF? (Filenames from one camera
+2. **Sort order** — filename, or capture time from EXIF? (Filenames from one camera
    sort correctly; two cameras or a counter rollover would not.)
-6. **Empty folder / unreadable file** behaviour.
-7. **ARW without an embedded preview** — vanishingly rare for Sony ARW, but defines
-   whether a demosaic fallback is needed at all or the entry just reports an error.
-8. **RAM budget default and exposure** — is ~10 GB the right default, and should it be a
-   setting, a CLI flag, or auto-derived from available memory at startup?
-9. **Warm-up trigger** — does the R9 pass start only when ARW mode is entered, or
-   opportunistically at idle so the first toggle is already warm? (The latter costs
-   background CPU on every folder, including ones you never view as ARW.)
+3. **Does `prefer ARW` need to survive a restart?** R8 B1 says it persists across
+   sessions; as built it resets to JPG on every launch. Persisting it means writing
+   state somewhere, and the config file is deliberately read-only/never-created — so
+   this needs a decision on *where*, not just whether.
+4. **Is the RAM budget default right?** 10 GB is a guess that leaves desktop headroom.
+   Could also be auto-derived from available memory at startup.
+5. **Should warm-up run opportunistically at idle**, so the first ARW toggle is already
+   warm? As built, the pass starts when ARW mode is entered (plus the current frame's
+   alternate rendition, always kept warm so a single toggle is instant). Idle warm-up
+   would cost background CPU on every folder, including ones never viewed as raw.
 
 ## Resolved
 
-- **ARW rendering source** → the embedded full-size JPEG preview. No demosaic. (R1)
+- **ARW rendering source** → a full demosaic via `rawler`. The 1616×1080 embedded preview
+  is never decoded, because focus cannot be judged from it. (R1)
 - **Filename display** → always on screen, plus a loud ARW indicator. (R7)
 - **ARW badge states** → one, not two. It flags "this is raw, may lack the JPG's
   post-processing"; it does not explain why the raw is being shown. (R7)
@@ -413,9 +424,18 @@ visible-quality or completeness shortfalls:
 - **Keybinds** → assigned, see Implementation.
 - **Zoom persistence across resolutions** → solved by normalised view state rather than
   a reset; measurement showed no two renditions share a pixel size. (R6)
-- **ARW rendition** → full demosaic, not the 1616×1080 embedded preview, which cannot
-  show focus. Preview is a placeholder only. (R1)
 - **ARW warm-up** → background pass, position-outward, with a visible progress
   indicator. (R9)
 - **Fidelity** → uncompressed full resolution everywhere; no lossy or GPU-compressed
   tier. The cost is a bounded resident set, not reduced quality. (R9)
+- **Placeholder while a demosaic is in flight** → the other rendition of the same frame,
+  not the embedded preview. Sharper, and free because it is already cached. (R1)
+- **Delete key** → `Delete` and `X`, both rebindable.
+- **Folder selection** → CLI argument; no file dialog.
+- **Overlay chrome** → hideable with `Tab`; the ARW badge and the end-of-list message are
+  exempt, since hiding either would defeat its purpose. (R7, R3)
+- **RAM budget exposure** → `IMGVIEWER_BUDGET_GB`, default 10.
+- **Empty folder / unreadable file** → an empty folder opens directly in the end-of-list
+  state; a file that fails to decode is reported in the overlay and not retried.
+- **ARW without an embedded preview** → moot. The preview is never used, so its absence
+  cannot matter.
