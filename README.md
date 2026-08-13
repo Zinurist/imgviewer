@@ -6,6 +6,9 @@ I shoot a lot of continuous-burst photos, which leaves folders full of near-iden
 frames. This exists to go through them quickly and trash the ones that aren't the best,
 keeping only the keeper from each burst.
 
+![imgviewer showing a photo, with the filename, position in the folder and zoom level
+in the corner](imgs/example.jpg)
+
 ## Features
 
 - **JPG or ARW** — shows the JPG when there is one, the ARW when there isn't.
