@@ -1,0 +1,19 @@
+[package]
+name = "imgviewer"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.104"
+bytemuck = "1.25.2"
+crossbeam-channel = "0.5.16"
+egui = "0.36.1"
+egui-wgpu = "0.36.1"
+egui-winit = "0.36.1"
+pollster = "1.0.1"
+rawler = "0.7.2"
+rayon = "1.12.0"
+trash = "5.2.6"
+wgpu = "30.0.0"
+winit = "0.30.13"
+zune-jpeg = "0.5.15"
