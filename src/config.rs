@@ -14,6 +14,7 @@
 //! toggle_rendition  = a
 //! toggle_prefer_arw = shift+a
 //! hide_chrome       = Tab
+//! open_folder       = o
 //! quit              = Escape, q
 //! ```
 
@@ -31,6 +32,7 @@ pub enum Action {
     ToggleRendition,
     TogglePreferArw,
     HideChrome,
+    OpenFolder,
     Quit,
 }
 
@@ -44,6 +46,7 @@ impl Action {
             "toggle_rendition" => Action::ToggleRendition,
             "toggle_prefer_arw" => Action::TogglePreferArw,
             "hide_chrome" => Action::HideChrome,
+            "open_folder" => Action::OpenFolder,
             "quit" => Action::Quit,
             _ => return None,
         })
@@ -155,6 +158,7 @@ impl Keymap {
             b("a", Action::ToggleRendition),
             b("shift+a", Action::TogglePreferArw),
             b("Tab", Action::HideChrome),
+            b("o", Action::OpenFolder),
             b("Escape", Action::Quit),
             b("q", Action::Quit),
         ]

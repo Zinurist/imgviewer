@@ -98,6 +98,13 @@ impl Cache {
         }
     }
 
+    /// Drop everything — used when a different folder is opened.
+    pub fn clear(&mut self) {
+        self.map.clear();
+        self.lru.clear();
+        self.bytes = 0;
+    }
+
     pub fn bytes(&self) -> usize {
         self.bytes
     }

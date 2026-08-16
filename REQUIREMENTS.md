@@ -192,6 +192,7 @@ It must be **warmed in the background**, never decoded in response to a keypress
 | `F` / `0` | Fit to window |
 | `A` | Switch rendition JPG ↔ ARW for **this image only** (resets on navigate) |
 | `Shift+A` | Toggle the global **"prefer ARW"** preference (sticks within the session) |
+| `O` / toolbar button | Open a different folder |
 
 Always on screen: filename, `n / total`, an unmissable **ARW** badge whenever a raw
 image is what's being displayed, zoom level.
@@ -235,6 +236,12 @@ the feature is pure liability — do not re-enable it.
 ### Architecture
 
 - Folder scan → group by basename → immutable index (one entry per basename, R1).
+- **Entry ids are process-global and never reused.** Opening a second folder leaves
+  decodes from the first still in flight; if a rescan restarted ids at 0, those results
+  would be filed under the new folder's entries and display the wrong photo. Results
+  whose id matches no current entry are discarded on arrival.
+- The folder picker runs on its own thread — the portal is a separate process and can
+  stay open indefinitely, which must not stall rendering or the decode pools.
 - **Decode pool** — 12 workers for JPG, 4 for ARW, pulling from a priority queue
   centred on the current index and biased in the direction of travel. Measured JPG
   throughput 34.6 frames/s, comfortably ahead of a held-down arrow key (~30 repeats/s),
@@ -334,6 +341,7 @@ right hand can stay on the mouse for zoom/pan.
 | `F`, `0` | Fit to window |
 | `A` | Toggle rendition, **this image only** (R8 B2) |
 | `Shift+A` | Toggle global **prefer ARW** (R8 B1) |
+| `O` | Open a different folder (same as the top-left toolbar button) |
 | `Tab` | Hide/show overlay chrome (ARW badge and end-of-list message stay) |
 | `Esc`, `Q` | Quit |
 
@@ -351,6 +359,7 @@ fit               = f, 0
 toggle_rendition  = a          # this image only (B2)
 toggle_prefer_arw = shift+a    # global preference (B1)
 hide_chrome       = Tab
+open_folder       = o
 quit              = Escape, q
 ```
 
@@ -431,7 +440,9 @@ Everything else has been decided and built; these are the ones still genuinely o
 - **Placeholder while a demosaic is in flight** → the other rendition of the same frame,
   not the embedded preview. Sharper, and free because it is already cached. (R1)
 - **Delete key** → `Delete` and `X`, both rebindable.
-- **Folder selection** → CLI argument; no file dialog.
+- **Folder selection** → both. A CLI argument opens a folder at startup, and an
+  **Open folder** button (top left, also `O`) switches folders at runtime via the XDG
+  desktop portal — the native GNOME dialog, with no GTK dependency linked in.
 - **Overlay chrome** → hideable with `Tab`; the ARW badge and the end-of-list message are
   exempt, since hiding either would defeat its purpose. (R7, R3)
 - **RAM budget exposure** → `IMGVIEWER_BUDGET_GB`, default 10.

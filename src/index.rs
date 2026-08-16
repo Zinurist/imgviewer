@@ -3,6 +3,7 @@
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
 pub enum Rendition {
@@ -18,6 +19,11 @@ impl Rendition {
         }
     }
 }
+
+/// Monotonic across the whole process, never reset by a rescan. Opening a second
+/// folder must not reuse ids: decodes from the previous folder are still in flight,
+/// and a reused id would file the old folder's pixels under a new entry.
+static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 /// One navigable unit: a basename, with whichever of its two files exist.
 /// `id` is stable across deletions so cache keys never dangle (R2).
@@ -79,9 +85,8 @@ pub fn scan(dir: &Path) -> Result<Vec<Entry>> {
 
     Ok(groups
         .into_values()
-        .enumerate()
-        .map(|(i, (stem, jpg, arw))| Entry {
-            id: i as u64,
+        .map(|(stem, jpg, arw)| Entry {
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             stem,
             jpg,
             arw,

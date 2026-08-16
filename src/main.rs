@@ -66,16 +66,32 @@ struct App {
 
     keymap: Keymap,
     mods: ModifiersState,
+    /// Folder currently open, and the picker plumbing.
+    dir: PathBuf,
+    proxy: EventLoopProxy<()>,
+    folder_tx: crossbeam_channel::Sender<Option<PathBuf>>,
+    folder_rx: crossbeam_channel::Receiver<Option<PathBuf>>,
+    picker_open: bool,
     /// When egui has asked for a future repaint (animations, hover fades).
     next_repaint: Option<Instant>,
     exit_after: Option<Instant>,
 }
 
 impl App {
-    fn new(entries: Vec<Entry>, budget: usize, keymap: Keymap, proxy: EventLoopProxy<()>) -> Self {
+    fn new(
+        dir: PathBuf,
+        entries: Vec<Entry>,
+        budget: usize,
+        keymap: Keymap,
+        proxy: EventLoopProxy<()>,
+    ) -> Self {
         let (tx, rx) = crossbeam_channel::unbounded();
-        let wake = move || {
-            let _ = proxy.send_event(());
+        let (folder_tx, folder_rx) = crossbeam_channel::unbounded();
+        let wake = {
+            let proxy = proxy.clone();
+            move || {
+                let _ = proxy.send_event(());
+            }
         };
         Self {
             pos: if entries.is_empty() {
@@ -104,6 +120,11 @@ impl App {
             status: None,
             keymap,
             mods: ModifiersState::empty(),
+            dir,
+            proxy,
+            folder_tx,
+            folder_rx,
+            picker_open: false,
             next_repaint: None,
             exit_after: std::env::var("IMGVIEWER_EXIT_AFTER_MS")
                 .ok()
@@ -138,6 +159,67 @@ impl App {
         Key {
             id: e.id,
             rend: self.rend_for(e),
+        }
+    }
+
+    /// Ask the desktop for a folder. Runs on its own thread: the XDG portal is a
+    /// separate process and can sit open indefinitely, which must not freeze
+    /// rendering or the decode pools.
+    fn open_picker(&mut self) {
+        if self.picker_open {
+            return;
+        }
+        self.picker_open = true;
+        let tx = self.folder_tx.clone();
+        let proxy = self.proxy.clone();
+        let start = self.dir.clone();
+        std::thread::spawn(move || {
+            let picked = rfd::FileDialog::new()
+                .set_title("Open photo folder")
+                .set_directory(&start)
+                .pick_folder();
+            let _ = tx.send(picked);
+            let _ = proxy.send_event(());
+        });
+    }
+
+    /// Switch to a different folder, discarding everything tied to the old one.
+    fn load_folder(&mut self, dir: PathBuf) {
+        let entries = match index::scan(&dir) {
+            Ok(e) => e,
+            Err(e) => {
+                self.status = Some(format!("cannot open folder: {e}"));
+                return;
+            }
+        };
+
+        // Decoded frames belong to the old folder; entry ids are globally unique so
+        // nothing can be mismatched, but none of it is reachable any more either.
+        self.cache.clear();
+        self.failed.clear();
+        self.entries = entries;
+        self.pos = if self.entries.is_empty() {
+            Pos::PastEnd
+        } else {
+            Pos::At(0)
+        };
+        self.override_rend = None;
+        self.view.reset();
+        self.last_dims = None;
+        self.status = None;
+        self.dir = dir;
+        self.set_title();
+        self.request_window();
+    }
+
+    fn set_title(&self) {
+        if let Some(w) = &self.window {
+            let name = self
+                .dir
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| self.dir.display().to_string());
+            w.set_title(&format!("{name} — imgviewer"));
         }
     }
 
@@ -266,6 +348,15 @@ impl App {
         self.pool_arw.request(arw);
     }
 
+    fn drain_folder_pick(&mut self) {
+        while let Ok(picked) = self.folder_rx.try_recv() {
+            self.picker_open = false;
+            if let Some(p) = picked {
+                self.load_folder(p);
+            }
+        }
+    }
+
     fn drain_results(&mut self) {
         let protect: Vec<Key> = self
             .cur()
@@ -276,6 +367,9 @@ impl App {
             .unwrap_or_default();
 
         while let Ok((key, out)) = self.results.try_recv() {
+            if !self.entries.iter().any(|e| e.id == key.id) {
+                continue; // belongs to a folder that is no longer open
+            }
             match out {
                 Ok(d) => {
                     if let Some(gfx) = &self.gfx {
@@ -431,9 +525,37 @@ impl App {
             return;
         }
 
+        // Top-left toolbar. Shown regardless of position, including at the ends of
+        // the folder — finishing a cull is exactly when you want the next folder.
+        let mut open_clicked = false;
+        egui::Area::new("toolbar".into())
+            .anchor(egui::Align2::LEFT_TOP, [12.0, 12.0])
+            .show(ctx, |ui| {
+                egui::Frame::new()
+                    .fill(egui::Color32::from_black_alpha(160))
+                    .corner_radius(4)
+                    .inner_margin(egui::Margin::symmetric(6, 4))
+                    .show(ui, |ui| {
+                        let btn = ui.add_enabled(
+                            !self.picker_open,
+                            egui::Button::new(
+                                egui::RichText::new("📂  Open folder")
+                                    .color(egui::Color32::WHITE)
+                                    .size(14.0),
+                            ),
+                        );
+                        if btn.clicked() {
+                            open_clicked = true;
+                        }
+                    });
+            });
+        if open_clicked {
+            self.open_picker();
+        }
+
         if let Some(title) = &title {
             egui::Area::new("info".into())
-                .anchor(egui::Align2::LEFT_TOP, [12.0, 12.0])
+                .anchor(egui::Align2::LEFT_TOP, [12.0, 52.0])
                 .show(ctx, |ui| {
                     egui::Frame::new()
                         .fill(egui::Color32::from_black_alpha(160))
@@ -500,6 +622,7 @@ impl App {
     }
 
     fn redraw(&mut self) -> Result<()> {
+        self.drain_folder_pick();
         self.drain_results();
 
         let Some(window) = self.window.clone() else {
@@ -669,6 +792,7 @@ impl ApplicationHandler for App {
         self.egui_renderer = Some(egui_renderer);
         self.gfx = Some(gfx);
         self.window = Some(window);
+        self.set_title();
         self.request_window();
     }
 
@@ -690,6 +814,7 @@ impl ApplicationHandler for App {
 
     /// Woken by a finished decode: upload it and repaint.
     fn user_event(&mut self, _el: &ActiveEventLoop, _: ()) {
+        self.drain_folder_pick();
         self.drain_results();
         if let Some(w) = &self.window {
             w.request_redraw();
@@ -801,6 +926,7 @@ impl ApplicationHandler for App {
                         self.override_rend = None;
                     }
                     Action::HideChrome => self.show_chrome = !self.show_chrome,
+                    Action::OpenFolder => self.open_picker(),
                     Action::Quit => {
                         el.exit();
                         dirty = false;
@@ -941,7 +1067,7 @@ fn main() -> Result<()> {
     let el = EventLoop::<()>::with_user_event().build()?;
     el.set_control_flow(ControlFlow::Wait);
     let proxy = el.create_proxy();
-    let mut app = App::new(entries, budget, keymap, proxy);
+    let mut app = App::new(dir, entries, budget, keymap, proxy);
     el.run_app(&mut app)?;
     Ok(())
 }

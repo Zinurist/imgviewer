@@ -23,6 +23,7 @@ in the corner](imgs/example.jpg)
 - **RAW is clearly marked** — a red `ARW` badge whenever you're looking at a raw file,
   which may not have the JPG's in-camera processing. Toggle per photo, or prefer raw
   everywhere.
+- **Open another folder** without restarting — button in the top left, or `O`.
 - **Rebindable keys** via an optional config file.
 
 ## Run
@@ -39,6 +40,7 @@ cargo build --release
 | scroll / left-drag | zoom / pan |
 | `F` | fit to window |
 | `A` / `Shift+A` | show raw for this photo / prefer raw everywhere |
+| `O` | open a different folder (or click **Open folder**, top left) |
 | `Tab` | hide overlay |
 | `Esc` | quit |
 
