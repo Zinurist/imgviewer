@@ -175,10 +175,10 @@ impl Keymap {
         }
 
         let mut candidates = Vec::new();
-        if let Ok(exe) = std::env::current_exe() {
-            if let Some(dir) = exe.parent() {
-                candidates.push(dir.join(FILENAME));
-            }
+        if let Ok(exe) = std::env::current_exe()
+            && let Some(dir) = exe.parent()
+        {
+            candidates.push(dir.join(FILENAME));
         }
         candidates.push(PathBuf::from(FILENAME));
 
@@ -209,7 +209,11 @@ impl Keymap {
                 continue;
             };
             let Some(action) = Action::parse(lhs.trim().to_ascii_lowercase().as_str()) else {
-                eprintln!("config line {}: unknown action `{}`", lineno + 1, lhs.trim());
+                eprintln!(
+                    "config line {}: unknown action `{}`",
+                    lineno + 1,
+                    lhs.trim()
+                );
                 continue;
             };
 

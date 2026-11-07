@@ -4,7 +4,7 @@
 
 use crate::cache::Tex;
 use crate::decode::Decoded;
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use std::sync::Arc;
 use wgpu::util::DeviceExt;
 use winit::window::Window;

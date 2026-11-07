@@ -5,7 +5,7 @@
 //! of stale decodes. Jobs nearest the cursor position win.
 
 use crate::index::Rendition;
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 use crossbeam_channel::Sender;
 use rayon::prelude::*;
 use std::collections::HashSet;
@@ -85,32 +85,34 @@ impl Pool {
             let q = Arc::clone(&q);
             let results = results.clone();
             let wake = wake.clone();
-            workers.push(std::thread::spawn(move || loop {
-                let job = {
-                    let mut st = q.m.lock().unwrap();
-                    loop {
-                        if st.stop {
-                            return;
+            workers.push(std::thread::spawn(move || {
+                loop {
+                    let job = {
+                        let mut st = q.m.lock().unwrap();
+                        loop {
+                            if st.stop {
+                                return;
+                            }
+                            if let Some(i) = best(&st.jobs) {
+                                let job = st.jobs.swap_remove(i);
+                                st.running.insert(job.key);
+                                break job;
+                            }
+                            st = q.cv.wait(st).unwrap();
                         }
-                        if let Some(i) = best(&st.jobs) {
-                            let job = st.jobs.swap_remove(i);
-                            st.running.insert(job.key);
-                            break job;
-                        }
-                        st = q.cv.wait(st).unwrap();
+                    };
+
+                    let out = match rend {
+                        Rendition::Jpg => decode_jpg(&job.path),
+                        Rendition::Arw => develop_arw(&job.path),
+                    };
+
+                    q.m.lock().unwrap().running.remove(&job.key);
+                    if results.send((job.key, out)).is_err() {
+                        return;
                     }
-                };
-
-                let out = match rend {
-                    Rendition::Jpg => decode_jpg(&job.path),
-                    Rendition::Arw => develop_arw(&job.path),
-                };
-
-                q.m.lock().unwrap().running.remove(&job.key);
-                if results.send((job.key, out)).is_err() {
-                    return;
+                    wake();
                 }
-                wake();
             }));
         }
 
@@ -159,10 +161,10 @@ fn best(jobs: &[Job]) -> Option<usize> {
 }
 
 fn decode_jpg(path: &Path) -> Result<Decoded> {
+    use zune_jpeg::JpegDecoder;
     use zune_jpeg::zune_core::bytestream::ZCursor;
     use zune_jpeg::zune_core::colorspace::ColorSpace;
     use zune_jpeg::zune_core::options::DecoderOptions;
-    use zune_jpeg::JpegDecoder;
 
     let bytes = std::fs::read(path)?;
     let opts = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGBA);

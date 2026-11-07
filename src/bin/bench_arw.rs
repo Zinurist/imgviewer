@@ -5,7 +5,9 @@ use rawler::imgop::develop::{Intermediate, RawDevelop};
 use std::time::Instant;
 
 fn main() -> anyhow::Result<()> {
-    let path = std::env::args().nth(1).expect("usage: bench_arw <file.ARW>");
+    let path = std::env::args()
+        .nth(1)
+        .expect("usage: bench_arw <file.ARW>");
 
     let t = Instant::now();
     let raw = rawler::decode_file(&path)?;
@@ -43,7 +45,12 @@ fn main() -> anyhow::Result<()> {
         Intermediate::ThreeColor(p) => {
             let flat = p.flatten();
             let mut out = vec![0u8; w * h * 4];
-            for (px, chunk) in out.chunks_exact_mut(4).zip(flat.chunks_exact(3)) {
+            for (px, chunk) in out
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(flat.as_chunks::<3>().0)
+            {
                 px[0] = (chunk[0].clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
                 px[1] = (chunk[1].clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
                 px[2] = (chunk[2].clamp(0.0, 1.0) * 255.0 + 0.5) as u8;

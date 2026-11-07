@@ -7,10 +7,10 @@ mod gpu;
 mod index;
 mod view;
 
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 use cache::Cache;
 use config::{Action, Keymap};
-use decode::{Decoded, Key, Pool, ARW_WORKERS, JPG_WORKERS};
+use decode::{ARW_WORKERS, Decoded, JPG_WORKERS, Key, Pool};
 use index::{Entry, Rendition};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -148,11 +148,7 @@ impl App {
         } else {
             Rendition::Jpg
         });
-        if e.has(want) {
-            want
-        } else {
-            want.other()
-        }
+        if e.has(want) { want } else { want.other() }
     }
 
     fn key_for(&self, e: &Entry) -> Key {
@@ -260,13 +256,9 @@ impl App {
                 self.cache.forget_id(e.id);
                 self.entries.remove(i);
                 let n = self.entries.len();
-                self.pos = if n == 0 {
-                    Pos::PastEnd
-                } else if i >= n {
-                    Pos::PastEnd
-                } else {
-                    Pos::At(i)
-                };
+                // R3: deleting the last photo (or the only one) lands past the end, never
+                // on its predecessor — that one was already judged a keeper.
+                self.pos = if i >= n { Pos::PastEnd } else { Pos::At(i) };
                 self.override_rend = None;
                 self.status = Some(format!(
                     "trashed {} ({} file{})",
@@ -362,7 +354,13 @@ impl App {
             .cur()
             .map(|e| {
                 let k = self.key_for(e);
-                vec![k, Key { id: e.id, rend: k.rend.other() }]
+                vec![
+                    k,
+                    Key {
+                        id: e.id,
+                        rend: k.rend.other(),
+                    },
+                ]
             })
             .unwrap_or_default();
 
@@ -594,11 +592,9 @@ impl App {
                         // R9: warm-up progress, visible while the pass runs.
                         if arw_pending > 0 {
                             ui.add(
-                                egui::ProgressBar::new(
-                                    warm_arw as f32 / total_arw.max(1) as f32,
-                                )
-                                .desired_width(190.0)
-                                .text(format!("warming RAW {warm_arw}/{total_arw}")),
+                                egui::ProgressBar::new(warm_arw as f32 / total_arw.max(1) as f32)
+                                    .desired_width(190.0)
+                                    .text(format!("warming RAW {warm_arw}/{total_arw}")),
                             );
                         }
                         ui.label(
@@ -691,13 +687,8 @@ impl App {
         let mut encoder = gfx
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
-        let user_bufs = renderer.update_buffers(
-            &gfx.device,
-            &gfx.queue,
-            &mut encoder,
-            &tris,
-            &screen,
-        );
+        let user_bufs =
+            renderer.update_buffers(&gfx.device, &gfx.queue, &mut encoder, &tris, &screen);
 
         let tex_bind = draw.and_then(|(key, rect)| {
             gfx.set_rect(rect);
@@ -879,13 +870,13 @@ impl ApplicationHandler for App {
                     MouseScrollDelta::LineDelta(_, y) => y,
                     MouseScrollDelta::PixelDelta(p) => p.y as f32 / 60.0,
                 };
-                if steps != 0.0 {
-                    if let (Some(d), Some(g)) = (self.img_dims(), self.gfx.as_ref()) {
-                        let factor = 1.15f32.powf(steps);
-                        self.view.zoom_at(factor, self.cursor, d, g.win());
-                        if let Some(w) = &self.window {
-                            w.request_redraw();
-                        }
+                if steps != 0.0
+                    && let (Some(d), Some(g)) = (self.img_dims(), self.gfx.as_ref())
+                {
+                    let factor = 1.15f32.powf(steps);
+                    self.view.zoom_at(factor, self.cursor, d, g.win());
+                    if let Some(w) = &self.window {
+                        w.request_redraw();
                     }
                 }
             }
@@ -1016,6 +1007,16 @@ fn selftest_decode(entries: &[Entry]) -> Result<()> {
 fn main() -> Result<()> {
     let argv: Vec<String> = std::env::args().skip(1).collect();
 
+    // Versions are X.Y (releases are tagged vX.Y); Cargo's patch number is always 0.
+    if argv.iter().any(|a| a == "--version" || a == "-V") {
+        println!(
+            "imgviewer {}.{}",
+            env!("CARGO_PKG_VERSION_MAJOR"),
+            env!("CARGO_PKG_VERSION_MINOR")
+        );
+        return Ok(());
+    }
+
     let explicit_config = argv
         .iter()
         .position(|a| a == "--config")
@@ -1028,7 +1029,11 @@ fn main() -> Result<()> {
         .iter()
         .enumerate()
         .find(|(i, a)| {
-            !a.starts_with("--") && argv.get(i.wrapping_sub(1)).map(|p| p != "--config").unwrap_or(true)
+            !a.starts_with("--")
+                && argv
+                    .get(i.wrapping_sub(1))
+                    .map(|p| p != "--config")
+                    .unwrap_or(true)
         })
         .map(|(_, a)| PathBuf::from(a))
         .unwrap_or_else(|| PathBuf::from("."));
@@ -1039,7 +1044,10 @@ fn main() -> Result<()> {
     let keymap = Keymap::load(explicit_config.as_deref().map(Path::new))?;
     match &keymap.source {
         Some(p) => println!("keybindings: {}", p.display()),
-        None => println!("keybindings: built-in defaults (no {} found)", config::FILENAME),
+        None => println!(
+            "keybindings: built-in defaults (no {} found)",
+            config::FILENAME
+        ),
     }
 
     let budget = std::env::var("IMGVIEWER_BUDGET_GB")
