@@ -2,6 +2,12 @@
 name = "imgviewer"
 version = "0.1.0"
 edition = "2024"
+description = "A fast JPG/ARW culling viewer for Linux/Wayland"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/Zinurist/imgviewer"
+readme = "README.md"
+# Only the viewer is installed; src/bin/bench_arw.rs is a development benchmark.
+default-run = "imgviewer"
 
 [dependencies]
 anyhow = "1.0.104"
@@ -21,3 +27,4 @@ trash = "5.2.6"
 wgpu = "30.0.0"
 winit = "0.30.13"
 zune-jpeg = "0.5.15"
+

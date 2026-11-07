@@ -1,0 +1,25 @@
+# .deb and .rpm, built by scripts/package.sh (which sets the environment variables).
+# Runtime libraries (Wayland, xkbcommon, Vulkan/GL) are loaded with dlopen, so the binary
+# links only libc and no package dependencies are declared.
+name: imgviewer
+arch: ${NFPM_ARCH}
+platform: linux
+version: ${NFPM_VERSION}
+prerelease: ${NFPM_PRERELEASE}
+section: graphics
+maintainer: Zinurist <https://github.com/Zinurist>
+description: A fast JPG/ARW culling viewer for Linux/Wayland.
+homepage: https://github.com/Zinurist/imgviewer
+license: GPL-3.0-or-later
+contents:
+  # Staged there by scripts/package.sh (nfpm does not expand variables in paths).
+  - src: target/package/imgviewer
+    dst: /usr/bin/imgviewer
+    file_info:
+      mode: 0755
+  - src: packaging/imgviewer.desktop
+    dst: /usr/share/applications/imgviewer.desktop
+  - src: README.md
+    dst: /usr/share/doc/imgviewer/README.md
+  - src: LICENSE
+    dst: /usr/share/licenses/imgviewer/LICENSE

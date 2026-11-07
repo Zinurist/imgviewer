@@ -1,0 +1,46 @@
+# Development tools and tasks (https://mise.jdx.dev). `mise install` sets up the toolchain,
+# `mise tasks` lists the tasks.
+
+[tools]
+# Pinned so every CI run uses the same toolchain (it is part of the Rust build cache key); bump it
+# deliberately in its own commit.
+rust = { version = "1.99.1", components = "rustfmt,clippy" }
+actionlint = "latest"
+# Used by actionlint to check the scripts in the workflows (as on the CI runners).
+shellcheck = "latest"
+# Builds the .deb and .rpm from packaging/nfpm.yaml.
+nfpm = "2"
+
+[tasks.build]
+description = "Release build → target/release/imgviewer"
+run = "cargo build --release"
+
+[tasks.selftest]
+description = "Headless decode benchmark through the real pools (arguments: a folder, default ./test-imgs)"
+depends = ["build"]
+run = "./target/release/imgviewer ${1:-./test-imgs} --selftest"
+
+[tasks.fmt]
+description = "Format the Rust code"
+run = "cargo fmt --all"
+
+[tasks.lint]
+description = "rustfmt, clippy, actionlint"
+run = [
+  "cargo fmt --all --check",
+  "cargo clippy --all-targets -- -D warnings",
+  "actionlint",
+]
+
+[tasks.test]
+description = "Unit tests"
+run = "cargo test"
+
+[tasks.package]
+description = "Linux packages for this machine (.deb, .rpm) → dist/"
+depends = ["build"]
+run = "scripts/package.sh target/release/imgviewer dev"
+
+[tasks.ci]
+description = "Everything CI checks"
+depends = ["lint", "test"]

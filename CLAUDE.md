@@ -50,6 +50,30 @@ above): `IMGVIEWER_EXIT_AFTER_MS=2000 ./target/release/imgviewer ./test-imgs` sh
 fresh clone has none — ask the user for a folder to test against rather than assuming
 one exists.
 
+## Tooling and releases
+
+`mise install` sets up the pinned toolchain (Rust, actionlint, shellcheck, nfpm); `mise tasks`
+lists the tasks (`build`, `selftest`, `lint`, `test`, `package`, `ci`). Pinned Rust is part of
+the CI cache key — bump it deliberately in its own commit.
+
+- **Versions are `X.Y`**, tags and releases `vX.Y`. Cargo needs three numbers, so `Cargo.toml`
+  says `X.Y.0` (patch always 0); `imgviewer --version` prints `X.Y`.
+- **Releasing:** `scripts/set-version.sh X.Y`, commit to `main`, tag `vX.Y`, push the tag, then
+  review and publish the **draft** release `release.yml` creates. It rejects tags that are not
+  `vX.Y` or don't match `Cargo.toml`. Running it manually is a dry run (builds, no release).
+- `.github/workflows/build.yml` (reusable) builds on `ubuntu-22.04` / `ubuntu-22.04-arm`
+  (glibc 2.35 floor) and runs `scripts/package.sh`, which writes
+  `dist/imgviewer-<label>-<target>.{tar.gz,deb,rpm}` (packages via `packaging/nfpm.yaml`).
+  The binary links only libc/libm — display and GPU libraries are dlopen'd — so neither the
+  runners nor the packages need system dependencies. Keep it that way.
+- `nightly.yml` (02:17 UTC, or manual): if `main` moved since the `nightly` tag, rebuilds and
+  replaces the rolling `nightly` pre-release (never marked latest), label
+  `nightly-YYYYMMDD-<sha>`.
+- `ci.yml`: `mise run lint` (fmt, clippy `-D warnings`, actionlint), tests, and `mise run package`.
+- **Disclaimer:** `.github/RELEASE_DISCLAIMER.md` (vibe coded; maintainer only runs it built from
+  source) is prepended to every release's notes and copied at the top of the README — edit the
+  file and keep the README copy in sync.
+
 ## Layout
 
 | File | |
@@ -61,6 +85,7 @@ one exists.
 | `src/view.rs` | zoom/pan state, stored resolution-independently |
 | `src/index.rs` | folder scan and JPG/ARW pairing |
 | `src/config.rs` | optional `imgviewer.conf` keybindings |
+| `src/bin/bench_arw.rs` | ARW develop micro-benchmark (not packaged) |
 
 GUI screenshots can't be taken from an agent session — GNOME denies the D-Bus screenshot
 API. Verify visual changes with `--selftest`, targeted checks, or by asking the user.

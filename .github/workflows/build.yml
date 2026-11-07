@@ -1,0 +1,49 @@
+name: Build
+
+# Reusable: builds the binary tarball, .deb and .rpm for every Linux architecture and uploads
+# them as artifacts named `dist-<target>`. Used by release.yml and nightly.yml.
+on:
+  workflow_call:
+    inputs:
+      label:
+        description: Version label used in file names (e.g. 1.4 or nightly-20261107-abc1234)
+        required: true
+        type: string
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest supported Ubuntu, so the binary runs on any distribution with glibc ≥ 2.35.
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - os: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+    runs-on: ${{ matrix.os }}
+    env:
+      TARGET: ${{ matrix.target }}
+      LABEL: ${{ inputs.label }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v5
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+      - name: Build
+        run: cargo build --release --locked --bin imgviewer
+      - name: Check the version
+        run: target/release/imgviewer --version
+      - name: Package
+        run: scripts/package.sh target/release/imgviewer "$LABEL" "$TARGET"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist/*
+          # The release (or nightly pre-release) keeps the files people download.
+          retention-days: 7

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=imgviewer
+GenericName=Photo culling viewer
+Comment=Step through a shoot and trash the photos that aren't keepers
+Exec=imgviewer %f
+Icon=image-x-generic
+Terminal=false
+Categories=Graphics;Photography;Viewer;
+Keywords=photo;cull;raw;arw;jpg;
